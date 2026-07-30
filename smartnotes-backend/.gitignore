@@ -1,0 +1,11 @@
+# Variables de entorno (¡Contiene secretos!)
+.env
+.env.local
+.env.production
+
+# Dependencias de Node.js
+node_modules/
+
+# Logs y archivos del sistema
+*.log
+.DS_Store
