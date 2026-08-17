@@ -2,6 +2,7 @@
 const express = require('express');
 const cors = require('cors');
 require('dotenv').config();
+const app = require('./src/app');
 
 const { probarConexionYMigrar } = require('./src/config/db');
 
