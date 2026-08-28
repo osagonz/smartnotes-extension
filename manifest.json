@@ -3,16 +3,17 @@
   "name": "SmartNotes - Expansor de Contexto",
   "version": "1.0.0",
   "description": "Inyecta notas de soporte rápidas en cualquier CRM usando el prefijo /",
-
   "permissions": [
-    "storage"
+    "storage",
+    "alarms"
   ],
-
+  "host_permissions": [
+    "http://localhost:3000/*"
+  ],
   "background": {
     "service_worker": "background.js",
     "type": "module"
   },
-
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
@@ -21,7 +22,6 @@
       "run_at": "document_idle"
     }
   ],
-
   "action": {
     "default_popup": "popup.html"
   }

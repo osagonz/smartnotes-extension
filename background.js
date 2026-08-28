@@ -1,88 +1,144 @@
-// background.js - El cerebro de la extensión (Service Worker)
+// background.js - Service Worker de Producción (Sync & Auth Real)
 
-// Simulación temporal de notas almacenadas localmente
-const notasFalsasDePrueba = [
-    { id: "1", disparador: "98", contenido: "Actualmente tenemos fallas en la zona, por favor espere." },
-    { id: "2", disparador: "garantia", contenido: "El periodo de cobertura de su equipo técnico es de un año completo." },
-    { id: "3", disparador: "reunion", contenido: "Hola, me gustaría agendar una breve sesión de soporte de 15 minutos." },
-    { id: "4", disparador: "soporte", contenido: "Por favor, compártanos las capturas de pantalla del error para revisarlo." }
-];
+const API_BASE_URL = 'http://localhost:3000/api';
 
-// Base de datos de prueba (Simulación del servidor remoto)
-const BASE_DE_DATOS_MOCK = {
-    "usuario@empresa.com": {
-        password: "123",
-        dispositivosActivos: 1 // Permite iniciar sesión (Límite: 2)
-    },
-    "bloqueado@empresa.com": {
-        password: "123",
-        dispositivosActivos: 2 // Supera el límite de la regla de negocio RN-01
+// --- 1. ESCUCHADOR DE MENSAJES DE LA EXTENSIÓN ---
+chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+
+    // A. Login Real contra el Backend Express
+    if (request.action === 'login_request') {
+        const { email, password, device_info } = request.payload;
+
+        fetch(`${API_BASE_URL}/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password, device_info: device_info || 'Chrome Extension' })
+        })
+        .then(res => res.json().then(data => ({ status: res.status, body: data })))
+        .then(({ status, body }) => {
+            if (status === 200 && body.token) {
+                // Guardar token JWT y email en el storage local
+                chrome.storage.local.set({
+                    sessionToken: body.token,
+                    userEmail: email
+                }, () => {
+                    // Iniciar primera sincronización tras login exitoso
+                    ejecutarSincronizacionNotas();
+                    sendResponse({ success: true, token: body.token });
+                });
+            } else {
+                sendResponse({ success: false, message: body.error || 'Error al iniciar sesión' });
+            }
+        })
+        .catch(err => {
+            console.error('Error de red en Login:', err);
+            sendResponse({ success: false, message: 'No se pudo conectar con el servidor.' });
+        });
+
+        return true; // Mantiene el canal abierto para respuesta asíncrona
     }
-};
 
-// Escuchamos los mensajes entrantes de otros componentes de la extensión
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-
-    // Validamos que la acción requerida sea buscar notas
-    if (message.action === "search_notes") {
-        const queryUsuario = message.query.toLowerCase();
-        console.log(`🔍 Buscando notas locales que coincidan con: "${queryUsuario}"`);
-
-        // Filtramos el arreglo buscando coincidencias en la palabra clave del disparador
-        const notasFiltradas = notasFalsasDePrueba.filter(nota =>
-            nota.disparador.toLowerCase().includes(queryUsuario)
-        );
-
-        // Devolvemos la respuesta al Content Script
-        sendResponse({ results: notasFiltradas });
+    // B. Petición manual de sincronización
+    if (request.action === 'trigger_sync') {
+        ejecutarSincronizacionNotas()
+            .then(res => sendResponse(res))
+            .catch(err => sendResponse({ success: false, error: err.message }));
+        return true;
     }
-
-    return true; // Obligatorio en Manifest V3 para indicar que la respuesta será asíncrona
 });
 
-chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-// --- ESCUCHADOR NUEVO: Simulador de Login ---
-    if (request.action === "login_request") {
-        const { email, password } = request.payload;
+// --- 2. MOTOR DE SINCRONIZACIÓN BIDIRECCIONAL (RN-02) ---
+async function ejecutarSincronizacionNotas() {
+    try {
+        const data = await chrome.storage.local.get(['sessionToken', 'last_synced_at', 'local_notes']);
+        const token = data.sessionToken;
 
-        // Simulamos la latencia de red de 600ms
-        setTimeout(() => {
-            const usuarioEncontrado = BASE_DE_DATOS_MOCK[email];
+        if (!token) {
+            console.warn('⚠️ Sincronización cancelada: No hay sesión activa.');
+            return { success: false, reason: 'unauthenticated' };
+        }
 
-            // 1. Validar si el usuario existe y la contraseña coincide
-            if (!usuarioEncontrado || usuarioEncontrado.password !== password) {
-                sendResponse({
-                    success: false,
-                    message: "Credenciales inválidas. Verifica tu correo y contraseña."
-                });
-                return;
+        const localNotes = data.local_notes || [];
+        const lastSyncedAt = data.last_synced_at || null;
+
+        // Petición al endpoint de sincronización
+        const response = await fetch(`${API_BASE_URL}/notes/sync`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify({
+                last_synced_at: lastSyncedAt,
+                changes: localNotes
+            })
+        });
+
+        if (response.status === 401 || response.status === 403) {
+            // Sesión invalidadas por RN-01 (purga FIFO) o token expirado
+            await chrome.storage.local.remove(['sessionToken']);
+            console.warn('🔒 Sesión expirada o cerrada en otro dispositivo.');
+            return { success: false, reason: 'session_expired' };
+        }
+
+        if (!response.ok) {
+            throw new Error(`Error HTTP: ${response.status}`);
+        }
+
+        const result = await response.json();
+        const serverChanges = result.server_changes || [];
+        const newTimestamp = result.timestamp;
+
+        // Fusionar los cambios del servidor con los locales (Merge Last-Write-Wins)
+        const notasConsolidadas = fusionarNotas(localNotes, serverChanges);
+
+        // Guardar el estado consolidado y la nueva marca de tiempo
+        await chrome.storage.local.set({
+            local_notes: notasConsolidadas,
+            last_synced_at: newTimestamp
+        });
+
+        console.log(`✅ Sincronización exitosa. Notas actualizadas: ${notasConsolidadas.length}`);
+        return { success: true, count: notasConsolidadas.length };
+
+    } catch (error) {
+        console.error('❌ Error durante la sincronización:', error);
+        return { success: false, error: error.message };
+    }
+}
+
+// Lógica de Fusión (Merge Protocol) aplicando Last-Write-Wins
+function fusionarNotas(locales, remotas) {
+    const mapaNotas = new Map();
+
+    // 1. Cargar locales en el mapa
+    locales.forEach(nota => mapaNotas.set(nota.disparador, nota));
+
+    // 2. Evaluar remotas contra locales
+    remotas.forEach(remota => {
+        if (!mapaNotas.has(remota.disparador)) {
+            mapaNotas.set(remota.disparador, remota);
+        } else {
+            const local = mapaNotas.get(remota.disparador);
+            const fechaLocal = new Date(local.updated_at || 0).getTime();
+            const fechaRemota = new Date(remota.updated_at || 0).getTime();
+
+            // Gana la versión con fecha más reciente
+            if (fechaRemota >= fechaLocal) {
+                mapaNotas.set(remota.disparador, remota);
             }
+        }
+    });
 
-            // 2. Validar Regla de Negocio RN-01 (Máximo 2 dispositivos)
-            if (usuarioEncontrado.dispositivosActivos >= 2) {
-                sendResponse({
-                    success: false,
-                    message: "Límite de dispositivos alcanzado (Máximo 2 sesiones permitidas)."
-                });
-                return;
-            }
+    return Array.from(mapaNotas.values());
+}
 
-            // 3. Generar token de sesión ficticio
-            const mockToken = `mock_jwt_token_${Date.now()}`;
+// --- 3. TEMPORIZADOR EN SEGUNDO PLANO (CHROME ALARMS) ---
+chrome.alarms.create('sync_alarm', { periodInMinutes: 5 });
 
-            // 4. Guardar en almacenamiento local persistente
-            chrome.storage.local.set({
-                sessionToken: mockToken,
-                userEmail: email
-            }, () => {
-                sendResponse({
-                    success: true,
-                    token: mockToken
-                });
-            });
-
-        }, 600);
-
-        return true; // Obligatorio para respuestas asíncronas en Service Workers
+chrome.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name === 'sync_alarm') {
+        console.log('⏰ Ejecutando sincronización periódica programada...');
+        ejecutarSincronizacionNotas();
     }
 });

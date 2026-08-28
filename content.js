@@ -1,13 +1,30 @@
-// content.js - Motor de Navegación por Teclado e Inyección
+// content.js - Motor de Navegación, UI Popover y Caché Event-Driven en RAM
 
+// --- ESTADO Y CACHÉ EN MEMORIA RAM (Opción B) ---
+let notesCache = [];          // Copia local en RAM de todas las notas activas
 let palabraClave = "";
 let escuchandoDisparador = false;
 let popoverElement = null;
 
-// NUEVAS VARIABLES DE CONTROL DE ESTADO
-let notasActuales = [];      // Guarda las notas devueltas por el Service Worker
-let indiceSeleccionado = 0;   // Rastrea qué elemento de la lista está activo (foco azul)
+let notasActuales = [];       // Guardas las notas filtradas para el Popover
+let indiceSeleccionado = 0;   // Rastrea el elemento activo en la lista (foco visual)
 
+// 1. Carga Inicial de la Caché al inyectar la pestaña
+chrome.storage.local.get(['local_notes'], (result) => {
+    if (result.local_notes && Array.isArray(result.local_notes)) {
+        notesCache = result.local_notes.filter(note => !note.is_deleted);
+    }
+});
+
+// 2. Listener Event-Driven: Actualización automática si background.js sincroniza
+chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName === 'local' && changes.local_notes) {
+        const nuevasNotas = changes.local_notes.newValue || [];
+        notesCache = nuevasNotas.filter(note => !note.is_deleted);
+    }
+});
+
+// --- MOTOR DE CONTROL POR TECLADO ---
 document.addEventListener('keydown', (event) => {
     const tecla = event.key;
     const elementoActivo = document.activeElement;
@@ -25,21 +42,21 @@ document.addEventListener('keydown', (event) => {
 
         // 1. Navegar hacia abajo
         if (tecla === 'ArrowDown') {
-            event.preventDefault(); // Evita que el cursor del CRM se mueva al final del texto
+            event.preventDefault();
             actualizarFocoTeclado((indiceSeleccionado + 1) % notasActuales.length);
             return;
         }
 
         // 2. Navegar hacia arriba
         if (tecla === 'ArrowUp') {
-            event.preventDefault(); // Evita que el cursor del CRM se mueva al inicio del texto
+            event.preventDefault();
             actualizarFocoTeclado((indiceSeleccionado - 1 + notasActuales.length) % notasActuales.length);
             return;
         }
 
         // 3. Confirmar selección e Inyectar Nota
         if (tecla === 'Enter') {
-            event.preventDefault(); // ¡CRÍTICO! Evita que el CRM envíe el mensaje o haga un salto de línea
+            event.preventDefault();
             inyectarNotaEnCampo(notasActuales[indiceSeleccionado], elementoActivo);
             return;
         }
@@ -63,34 +80,38 @@ document.addEventListener('keydown', (event) => {
             if (palabraClave === "") {
                 cerrarPopover();
             } else {
-                solicitarNotasAlServidorLocal(palabraClave, elementoActivo);
+                filtrarYMostrarNotas(palabraClave, elementoActivo);
             }
             return;
         }
 
         if (tecla.length === 1 && /^[a-zA-Z0-9]+$/.test(tecla)) {
             palabraClave += tecla;
-            solicitarNotasAlServidorLocal(palabraClave, elementoActivo);
+            filtrarYMostrarNotas(palabraClave, elementoActivo);
         }
     }
 });
 
-function solicitarNotasAlServidorLocal(query, elementoActivo) {
-    chrome.runtime.sendMessage(
-        { action: "search_notes", query: query },
-        (response) => {
-            if (chrome.runtime.lastError) return;
+// --- BÚSQUEDA SÍNCRONA EN RAM (0 ms Latencia) ---
+function filtrarYMostrarNotas(query, elementoActivo) {
+    const busqueda = query.toLowerCase();
 
-            if (response && response.results && response.results.length > 0) {
-                notasActuales = response.results; // Guardamos las notas globalmente
-                renderizarPopover(response.results, elementoActivo);
-            } else {
-                cerrarPopover();
-            }
-        }
+    // Filtrado directo sobre la Caché en memoria RAM
+    const resultados = notesCache.filter(nota =>
+        nota.disparador.toLowerCase().includes(busqueda) ||
+        (nota.contenido && nota.contenido.toLowerCase().includes(busqueda))
     );
+
+    if (resultados.length > 0) {
+        notasActuales = resultados;
+        indiceSeleccionado = 0; // Reiniciar selección al primer elemento encontrado
+        renderizarPopover(resultados, elementoActivo);
+    } else {
+        cerrarPopover();
+    }
 }
 
+// --- RENDERS DE LA INTERFAZ POP-OVER ---
 function renderizarPopover(notas, elementoActivo) {
     if (!popoverElement) {
         popoverElement = document.createElement('div');
@@ -106,7 +127,6 @@ function renderizarPopover(notas, elementoActivo) {
         const item = document.createElement('li');
         item.className = 'smartnotes-item';
 
-        // Asignamos la clase active al índice guardado
         if (index === indiceSeleccionado) item.classList.add('active');
 
         item.innerHTML = `
@@ -114,7 +134,6 @@ function renderizarPopover(notas, elementoActivo) {
             <span class="smartnotes-preview">${nota.contenido}</span>
         `;
 
-        // Soporte para selección con clic del ratón
         item.addEventListener('click', () => {
             inyectarNotaEnCampo(nota, elementoActivo);
         });
@@ -130,7 +149,6 @@ function renderizarPopover(notas, elementoActivo) {
     popoverElement.style.display = 'block';
 }
 
-// CAMBIA EL FOCO VISUAL EN EL DOM SIN RE-RENDERIZAR TODO EL CONTENEDOR
 function actualizarFocoTeclado(nuevoIndice) {
     indiceSeleccionado = nuevoIndice;
     const items = popoverElement.querySelectorAll('.smartnotes-item');
@@ -138,14 +156,13 @@ function actualizarFocoTeclado(nuevoIndice) {
     items.forEach((item, index) => {
         if (index === indiceSeleccionado) {
             item.classList.add('active');
-            item.scrollIntoView({ block: 'nearest' }); // Asegura el scroll automático si hay muchas notas
+            item.scrollIntoView({ block: 'nearest' });
         } else {
             item.classList.remove('active');
         }
     });
 }
 
-// INYECTA EL TEXTO LARGO EN EL ELEMENTO ACTIVO REEMPLAZANDO EL DISPARADOR
 function inyectarNotaEnCampo(nota, elementoActivo) {
     if (!nota) return;
 
@@ -155,25 +172,20 @@ function inyectarNotaEnCampo(nota, elementoActivo) {
         const valorActual = elementoActivo.value;
         const posicionCursor = elementoActivo.selectionStart;
 
-        // Calculamos dónde terminaba el disparador para cortarlo (ej: /gracias tiene longitud palabraClave + 1)
         const inicioDisparador = posicionCursor - (palabraClave.length + 1);
 
-        // Construimos la nueva cadena reemplazando desde el '/' hasta el final de la palabra clave
         const nuevoTexto = valorActual.slice(0, inicioDisparador) + textoAInyectar + valorActual.slice(posicionCursor);
 
         elementoActivo.value = nuevoTexto;
 
-        // Devolvemos el foco del cursor al final del texto inyectado
         const nuevaPosicionCursor = inicioDisparador + textoAInyectar.length;
         elementoActivo.setSelectionRange(nuevaPosicionCursor, nuevaPosicionCursor);
 
     } else if (elementoActivo.isContentEditable) {
-        // Soporte básico para editores enriquecidos avanzados (como el de WhatsApp Web)
         elementoActivo.focus();
         document.execCommand('insertText', false, textoAInyectar);
     }
 
-    // Disparamos un evento 'input' nativo para que el CRM note que el texto cambió de valor internamente
     elementoActivo.dispatchEvent(new Event('input', { bubbles: true }));
 
     cerrarPopover();
@@ -183,7 +195,7 @@ function cerrarPopover() {
     escuchandoDisparador = false;
     palabraClave = "";
     notasActuales = [];
-    indiceSeleccionado = 0; // Reseteamos al primer elemento
+    indiceSeleccionado = 0;
     if (popoverElement) {
         popoverElement.style.display = 'none';
     }
