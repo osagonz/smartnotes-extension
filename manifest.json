@@ -1,14 +1,16 @@
 {
   "manifest_version": 3,
-  "name": "SmartNotes - Expansor de Contexto",
+  "name": "SmartNotes - Soporte Thundernet",
   "version": "1.0.0",
-  "description": "Inyecta notas de soporte rápidas en cualquier CRM usando el prefijo /",
+  "description": "Notas rápidas predictivas con SQLite (.db) y extracción desde Smart OLT",
   "permissions": [
     "storage",
-    "alarms"
+    "downloads",
+    "activeTab",
+    "scripting"
   ],
   "host_permissions": [
-    "http://localhost:3000/*"
+    "<all_urls>"
   ],
   "background": {
     "service_worker": "background.js",

@@ -1,132 +1,265 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SmartNotes - Autenticación</title>
-    <style>
-        * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-        }
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SmartNotes - Gestión Local</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --surface: #f4f6f9;
+      --text: #111827;
+      --muted: #555555;
+      --border: #cbd5e1;
+      --primary: #1890ff;
+      --primary-hover: #e6f4ff;
+      --danger: #d93025;
+      --success: #188038;
+      --radius: 10px;
+    }
 
-        body {
-            font-family: 'Calibri', 'Segoe UI', Arial, sans-serif;
-            background-color: #ffffff;
-            color: #000000;
-            width: 300px;
-            padding: 20px;
-        }
+    body.theme-oscuro {
+      --bg: #121212;
+      --surface: #1e1e1e;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --border: #333333;
+      --primary: #38bdf8;
+      --primary-hover: #1e293b;
+      --danger: #f87171;
+      --success: #4ade80;
+    }
 
-        .header {
-            text-align: center;
-            margin-bottom: 20px;
-        }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
 
-        .header h2 {
-            font-size: 18px;
-            font-weight: bold;
-            color: #000000;
-        }
+    body {
+      font-family: "Calibri", "Segoe UI", Arial, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      width: 360px;
+      padding: 16px;
+      font-size: 14px;
+    }
 
-        .header p {
-            font-size: 12px;
-            color: #555555;
-            margin-top: 4px;
-        }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+    }
 
-        .form-group {
-            margin-bottom: 15px;
-        }
+    .header h1 {
+      font-size: 18px;
+      font-weight: 700;
+    }
 
-        label {
-            display: block;
-            font-size: 12px;
-            font-weight: bold;
-            margin-bottom: 5px;
-        }
+    .badge {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: var(--radius);
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
 
-        input[type="email"],
-        input[type="password"] {
-            width: 100%;
-            padding: 8px 12px;
-            border: 1px solid #cccccc; /* Borde gris delgado */
-            border-radius: 6px;        /* Bordes redondeados */
-            font-family: inherit;
-            font-size: 13px;
-            outline: none;
-            transition: border-color 0.2s, background-color 0.2s;
-        }
+    .card {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px;
+      margin-bottom: 12px;
+    }
 
-        /* Resalte al hacer foco */
-        input[type="email"]:focus,
-        input[type="password"]:focus {
-            border-color: #1890ff;
-            background-color: #e6f4ff; /* Alumbrado azul claro */
-        }
+    .card h2 {
+      font-size: 14px;
+      margin-bottom: 10px;
+    }
 
-        .btn-submit {
-            width: 100%;
-            padding: 10px;
-            background-color: #ffffff;
-            border: 1px solid #1890ff;
-            border-radius: 6px;
-            color: #1890ff;
-            font-family: inherit;
-            font-size: 14px;
-            font-weight: bold;
-            cursor: pointer;
-            transition: all 0.2s ease;
-        }
+    .field {
+      margin-bottom: 10px;
+    }
 
-        .btn-submit:hover {
-            background-color: #e6f4ff;
-        }
+    label {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      margin-bottom: 4px;
+      color: var(--muted);
+    }
 
-        .btn-submit:disabled {
-            border-color: #cccccc;
-            color: #888888;
-            background-color: #fafafa;
-            cursor: not-allowed;
-        }
+    input[type="text"],
+    select,
+    textarea {
+      width: 100%;
+      padding: 7px 10px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: "Calibri", "Segoe UI", Arial, sans-serif;
+      font-size: 13px;
+      outline: none;
+    }
 
-        .status-message {
-            margin-top: 12px;
-            font-size: 12px;
-            text-align: center;
-            min-height: 18px;
-        }
+    input:focus,
+    select:focus,
+    textarea:focus {
+      border-color: var(--primary);
+    }
 
-        .status-message.error {
-            color: #d93025;
-        }
+    .row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
 
-        .status-message.success {
-            color: #188038;
-        }
-    </style>
+    .btn-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 8px;
+    }
+
+    button {
+      border-radius: var(--radius);
+      border: 1px solid var(--primary);
+      background-color: transparent;
+      color: var(--primary);
+      font-family: "Calibri", "Segoe UI", Arial, sans-serif;
+      font-size: 13px;
+      font-weight: 700;
+      padding: 7px 12px;
+      cursor: pointer;
+      transition: background-color 0.15s ease;
+    }
+
+    button:hover {
+      background-color: var(--primary-hover);
+    }
+
+    button.btn-primary {
+      background-color: var(--primary);
+      color: #ffffff;
+    }
+
+    button.btn-danger {
+      border-color: var(--danger);
+      color: var(--danger);
+      padding: 4px 8px;
+      font-size: 12px;
+    }
+
+    .notes-list {
+      max-height: 150px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .note-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 10px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background-color: var(--bg);
+      font-size: 12px;
+    }
+
+    .note-tag {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 1px 6px;
+      margin-left: 6px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    #status-bar {
+      min-height: 18px;
+      font-size: 12px;
+      text-align: center;
+      margin-top: 6px;
+    }
+
+    .ok { color: var(--success); }
+    .err { color: var(--danger); }
+  </style>
 </head>
 <body>
-    <div class="header">
-        <h2>SmartNotes</h2>
-        <p>Control de Sesión</p>
+  <div class="header">
+    <h1>SmartNotes</h1>
+    <span class="badge">SQLite Local · Sin Login</span>
+  </div>
+
+  <div class="card">
+    <h2>Configuración del Agente</h2>
+    <div class="field">
+      <label for="nombre-agente">Nombre del agente</label>
+      <input type="text" id="nombre-agente" placeholder="Ej. Oscar Aguilar" />
+    </div>
+    <div class="row-2">
+      <div class="field">
+        <label for="tecla-invocadora">Tecla invocadora</label>
+        <input type="text" id="tecla-invocadora" maxlength="3" placeholder="/" />
+      </div>
+      <div class="field">
+        <label for="tema-visual">Modo visual</label>
+        <select id="tema-visual">
+          <option value="claro">Claro</option>
+          <option value="oscuro">Oscuro</option>
+        </select>
+      </div>
+    </div>
+    <div class="field">
+      <label for="atajo-smart-olt">Atajo Smart OLT</label>
+      <input type="text" id="atajo-smart-olt" placeholder="Ej. Alt+Shift+S" />
+    </div>
+    <button id="btn-guardar-config" class="btn-primary">Guardar Ajustes</button>
+  </div>
+
+  <div class="card">
+    <h2>Nueva / Editar Nota</h2>
+    <div class="row-2">
+      <div class="field">
+        <label for="nota-palabra">Palabra disparadora</label>
+        <input type="text" id="nota-palabra" placeholder="Ej. saludo o sin_luz" />
+      </div>
+      <div class="field">
+        <label for="nota-tag">Tag (etiqueta)</label>
+        <input type="text" id="nota-tag" placeholder="Ej. Fibra / ONU" />
+      </div>
+    </div>
+    <div class="field">
+      <label for="nota-contenido">Contenido de la nota</label>
+      <textarea id="nota-contenido" rows="2" placeholder="Escribe el texto de la nota..."></textarea>
+    </div>
+    <div class="btn-row">
+      <button id="btn-guardar-nota" class="btn-primary">Guardar Nota</button>
+      <button id="btn-limpiar-nota" type="button">Limpiar</button>
     </div>
 
-    <form id="login-form">
-        <div class="form-group">
-            <label for="email">Correo Electrónico</label>
-            <input type="email" id="email" required placeholder="usuario@empresa.com" />
-        </div>
-        <div class="form-group">
-            <label for="password">Contraseña</label>
-            <input type="password" id="password" required placeholder="••••••••" />
-        </div>
-        <button type="submit" class="btn-submit" id="submit-btn">Iniciar Sesión</button>
-    </form>
+    <div id="notes-list" class="notes-list"></div>
+  </div>
 
-    <div id="status-message" class="status-message"></div>
+  <div class="card">
+    <h2>Portabilidad SQLite (.db)</h2>
+    <div class="btn-row">
+      <button id="btn-exportar-db" type="button">Descargar .db</button>
+      <button id="btn-importar-db" type="button">Importar .db (Reemplazar)</button>
+      <input type="file" id="file-input-db" accept=".db" hidden />
+    </div>
+  </div>
 
-    <script src="popup.js"></script>
+  <div id="status-bar"></div>
+
+  <script src="popup.js"></script>
 </body>
 </html>
